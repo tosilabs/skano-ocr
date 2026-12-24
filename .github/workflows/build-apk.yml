@@ -1,0 +1,73 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Android SDK components
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app & sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build release APK
+        run: |
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleRelease --no-daemon
+          cp android/app/build/outputs/apk/release/app-release.apk SkanoOCR.apk
+          ls -lh SkanoOCR.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkanoOCR-APK
+          path: SkanoOCR.apk
+
+      - name: Create or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "SkanoOCR ${{ github.ref_name }} (Android APK)"
+          files: SkanoOCR.apk
+          body: |
+            Aplikacioni **SkanoOCR ${{ github.ref_name }}** për Android (i ndërtuar automatikisht nga kodi burimor).
+
+            ### Çfarë përfshin
+            - **Kamera si vFlat:** Live Auto-Crop, Auto-Scan, shkrepje me prekje, tajmer (`3s/5s`), modalitet libër 2-faqe (`M → D` / `D → M`).
+            - **Folder-a & Rrjeta e faqeve:** Organizim në folder-a, kërkim i tekstit OCR, zgjedhje e shumëfishtë (`Zgjidh`) me bar veprimesh (`OCR`, `Eksporto`, `Fshij`).
+            - **Maqedonisht Cirilik Pro:** `mkd` parazgjedhur, model HD offline **`tessdata_best`**, mbrojtje e cirilikut gjatë pastrimit të tekstit.
+            - **5 Motorë OCR:** Tesseract Offline (`tessdata_best`), **Google Cloud Vision** (i njëjti motor që përdor vFlat), **Baidu Unlimited-OCR 2**, Gemini AI Vision dhe OpenAI Vision.
+            - **Përpunim & Eksport:** Furçë fshirjeje **Gishti**, **TTS** (`Dëgjo`), 4 tema leximi, eksport në **PDF**, **PDF + OCR**, **JPG / ZIP**, **Word (.DOCX)**, **.TXT (UTF-8 BOM)**, **.MD** dhe Share Sheet.
+
+            ### Instalimi në Android
+            1. Shkarkoni `SkanoOCR.apk` nga seksioni **Assets** më poshtë.
+            2. Hapeni fajllin në telefon dhe lejoni *Install unknown apps* nëse kërkohet.
