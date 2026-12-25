@@ -349,7 +349,7 @@ export const CropEnhanceModal: React.FC<CropEnhanceModalProps> = ({
           <h2>{t.editScanTitle}</h2>
         </div>
 
-        <div className="camera-mode-switch" role="tablist">
+        <div className="camera-mode-switch studio-header-tabs" role="tablist">
           <button
             type="button"
             className={step === 'crop' ? 'active' : ''}
@@ -425,8 +425,8 @@ export const CropEnhanceModal: React.FC<CropEnhanceModalProps> = ({
                   <div
                     className="loupe"
                     style={{
-                      left: `calc(${loupeCorner.x * 100}% - 56px)`,
-                      top: loupeCorner.y > 0.25 ? `calc(${loupeCorner.y * 100}% - 134px)` : `calc(${loupeCorner.y * 100}% + 28px)`,
+                      left: `clamp(6px, calc(${loupeCorner.x * 100}% - 56px), calc(100% - 118px))`,
+                      top: loupeCorner.y > 0.28 ? `calc(${loupeCorner.y * 100}% - 134px)` : `calc(${loupeCorner.y * 100}% + 34px)`,
                       backgroundImage: `url(${page.originalDataUrl})`,
                       backgroundSize: '420% 420%',
                       backgroundPosition: `${loupeCorner.x * 100}% ${loupeCorner.y * 100}%`,

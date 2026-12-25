@@ -68,6 +68,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [ocrProgress, setOcrProgress] = useState<OcrProgress | null>(null);
+  const [ocrErrorIds, setOcrErrorIds] = useState<string[]>([]);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
   const cancelBatchRef = useRef(false);
   const unlimitedAbortRef = useRef<AbortController | null>(null);
@@ -226,8 +227,8 @@ export function App() {
           const [left, right] = await splitSpreadDataUrl(item.dataUrl, 0.5, 0.01);
           const order = item.bookOrder || settings.bookScanOrder;
           const ordered = order === 'rtl' ? [right, left] : [left, right];
-          created.push(await buildPageFromRaw(docId, startOrder + created.length, ordered[0], false));
-          created.push(await buildPageFromRaw(docId, startOrder + created.length, ordered[1], false));
+          created.push(await buildPageFromRaw(docId, startOrder + created.length, ordered[0], true));
+          created.push(await buildPageFromRaw(docId, startOrder + created.length, ordered[1], true));
         } else {
           created.push(
             await buildPageFromRaw(docId, startOrder + created.length, item.dataUrl, true, item.detectedCorners)
@@ -347,28 +348,29 @@ export function App() {
       lang: string,
       engine: OcrEngineType,
       batchMeta?: { index: number; total: number }
-    ): Promise<boolean> => {
+    ): Promise<'ok' | 'missing_key' | 'error'> => {
       if (engine === 'google-vision' && !settings.googleVisionApiKey.trim()) {
         showToast(t.missingGoogleVisionKey);
         setSettingsOpen(true);
-        return false;
+        return 'missing_key';
       }
       if (engine === 'gemini' && !settings.geminiApiKey.trim()) {
         showToast(t.missingKeyWarning);
         setSettingsOpen(true);
-        return false;
+        return 'missing_key';
       }
       if (engine === 'unlimited-ocr' && !settings.unlimitedOcrUrl.trim()) {
         showToast(t.missingUnlimitedUrl);
         setSettingsOpen(true);
-        return false;
+        return 'missing_key';
       }
       if (engine === 'openai' && !settings.openaiApiKey.trim()) {
         showToast(t.missingKeyWarning);
         setSettingsOpen(true);
-        return false;
+        return 'missing_key';
       }
 
+      setOcrErrorIds((prev) => prev.filter((id) => id !== page.id));
       try {
         const result = await runOcr(
           page.processedDataUrl,
@@ -398,23 +400,27 @@ export function App() {
         await savePage(updatedPage);
         setPages((prev) => prev.map((p) => (p.id === updatedPage.id ? updatedPage : p)));
         await refreshLibrary();
-        return true;
+        return 'ok';
       } catch (err) {
         console.error(err);
+        setOcrErrorIds((prev) => (prev.includes(page.id) ? prev : [...prev, page.id]));
         const message = err instanceof Error ? err.message : 'OCR error';
         if (message === 'MISSING_GOOGLE_VISION_KEY') {
           showToast(t.missingGoogleVisionKey);
           setSettingsOpen(true);
+          return 'missing_key';
         } else if (message === 'MISSING_UNLIMITED_URL') {
           showToast(t.missingUnlimitedUrl);
           setSettingsOpen(true);
+          return 'missing_key';
         } else if (message === 'MISSING_GEMINI_KEY' || message === 'MISSING_OPENAI_KEY') {
           showToast(t.missingKeyWarning);
           setSettingsOpen(true);
-        } else {
+          return 'missing_key';
+        } else if (!batchMeta) {
           showToast(message.slice(0, 90));
         }
-        return false;
+        return 'error';
       } finally {
         if (!batchMeta) setOcrProgress(null);
       }
@@ -425,8 +431,8 @@ export function App() {
   const handleRunOcrAll = async (lang: string, engine: OcrEngineType, subsetIds?: string[]) => {
     const targetPages =
       subsetIds && subsetIds.length > 0
-        ? pages.filter((p) => subsetIds.includes(p.id))
-        : pages;
+        ? pagesRef.current.filter((p) => subsetIds.includes(p.id))
+        : pagesRef.current;
     if (targetPages.length === 0) return;
 
     if (engine === 'unlimited-ocr') {
@@ -454,7 +460,7 @@ export function App() {
         );
         const now = Date.now();
         const mapById = new Map(targetPages.map((p, i) => [p.id, results[i]]));
-        const updatedPages = pages.map((p) => {
+        const updatedPages = pagesRef.current.map((p) => {
           const r = mapById.get(p.id);
           if (!r) return p;
           return {
@@ -470,8 +476,9 @@ export function App() {
         });
         await savePages(updatedPages);
         setPages(updatedPages);
+        setOcrErrorIds((prev) => prev.filter((id) => !mapById.has(id)));
         await refreshLibrary();
-        showToast(t.ocrDone);
+        showToast(`${t.ocrDone} (${targetPages.length}/${targetPages.length})`);
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           console.error(err);
@@ -487,15 +494,31 @@ export function App() {
 
     cancelBatchRef.current = false;
     setIsBatchRunning(true);
+    let okCount = 0;
+    let failCount = 0;
+    let abortedForKey = false;
     try {
       for (let i = 0; i < targetPages.length; i++) {
         if (cancelBatchRef.current) break;
         const p = targetPages[i];
         setActivePageId(p.id);
-        const ok = await executeOcrOnPage(p, lang, engine, { index: i, total: targetPages.length });
-        if (!ok) break;
+        const outcome = await executeOcrOnPage(p, lang, engine, { index: i, total: targetPages.length });
+        if (outcome === 'missing_key') {
+          abortedForKey = true;
+          break;
+        }
+        if (outcome === 'ok') okCount++;
+        else failCount++;
       }
-      if (!cancelBatchRef.current) showToast(t.ocrDone);
+      if (!cancelBatchRef.current && !abortedForKey) {
+        if (failCount === 0 && okCount > 0) {
+          showToast(`${t.ocrDone} (${okCount}/${targetPages.length})`);
+        } else if (okCount > 0) {
+          showToast(`OCR: ${okCount}/${targetPages.length} OK · ${failCount} gabim`);
+        } else if (failCount > 0) {
+          showToast(`OCR dështoi (0/${targetPages.length}). Kontrollo internetin ose Cilësimet.`);
+        }
+      }
     } finally {
       setIsBatchRunning(false);
       setOcrProgress(null);
@@ -574,12 +597,14 @@ export function App() {
           activePageId={activePageId}
           settings={settings}
           ocrProgress={ocrProgress}
+          ocrErrorIds={ocrErrorIds}
           isBatchRunning={isBatchRunning}
           initialViewMode={wsInitialMode}
           onBack={() => {
             setActiveDocId(null);
             setPages([]);
             setActivePageId(null);
+            setOcrErrorIds([]);
             refreshLibrary();
           }}
           onRenameDoc={handleRenameDoc}

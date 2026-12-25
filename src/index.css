@@ -2536,3 +2536,144 @@ button:disabled {
     flex: 1 1 auto;
   }
 }
+
+/* ---------- v1.1.0: Grid OCR Controls, Tile Overlays & Mobile-First Thumb UX ---------- */
+.grid-ocr-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.grid-ocr-bar .select-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 240px;
+}
+
+.vflat-page-tile.ocr-error {
+  border-color: rgba(185, 28, 28, 0.7);
+}
+.vflat-tile-ocr-badge.error {
+  background: rgba(185, 28, 28, 0.92);
+}
+.vflat-tile-spinner-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.mobile-grid-bottombar {
+  display: none;
+}
+
+.crop-handle::before {
+  content: '';
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+}
+
+@media (max-width: 720px) {
+  /* Compact vFlat-style Library: folders & docs immediately visible above the fold */
+  .hero-desc-text {
+    display: none;
+  }
+  .hero-heading-text {
+    font-size: 1.25rem !important;
+    margin-bottom: 12px !important;
+  }
+  .library-hero {
+    padding: 16px !important;
+  }
+  .hero-actions .btn-lg {
+    height: 42px;
+    font-size: 0.86rem;
+    padding: 0 12px;
+  }
+  .sample-strip {
+    margin-top: 10px;
+  }
+
+  /* Grid view gets fixed vFlat bottom thumb bar */
+  .pages-grid-container {
+    padding-bottom: calc(96px + var(--safe-bottom));
+  }
+  .grid-ocr-bar .select-input {
+    max-width: none;
+    height: 36px;
+  }
+  .mobile-grid-bottombar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 55;
+    display: grid;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    gap: 8px;
+    padding: 10px calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border-strong);
+    box-shadow: 0 -6px 22px rgba(15, 23, 42, 0.08);
+  }
+  .mobile-grid-bottombar .btn {
+    height: 42px;
+    font-size: 0.82rem;
+    padding: 0 8px;
+  }
+
+  /* Keep selection action bar large & thumb-friendly above nav bar */
+  .selection-action-bar {
+    bottom: calc(14px + var(--safe-bottom));
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .selection-action-bar .btn {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 0.82rem;
+  }
+
+  /* Hide duplicate top-bar batch OCR / export buttons while fixed bottom bar is active in Grid */
+  .workspace:has(.pages-grid-container) #ws-batch-ocr-btn,
+  .workspace:has(.pages-grid-container) #ws-export-btn {
+    display: none;
+  }
+
+  /* Larger corner handles & cleaner wrapping in Crop & Enhance modal */
+  .crop-handle {
+    width: 34px;
+    height: 34px;
+    margin-left: -17px;
+    margin-top: -17px;
+  }
+  .studio-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .studio-header h2 {
+    font-size: 0.92rem;
+  }
+  .studio-header-tabs {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .studio-header-tabs button {
+    flex: 1;
+    padding: 0 6px;
+    font-size: 0.74rem;
+  }
+}

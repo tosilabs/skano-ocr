@@ -118,32 +118,57 @@ async function getTesseractWorker(
 
   onProgress({ pageId, status: 'init', progress: 5 });
 
-  const worker = await createWorker(lang, OEM.LSTM_ONLY, {
-    ...(useBestTessdata
-      ? { langPath: 'https://tessdata.projectnaptha.com/4.0.0_best' }
-      : {}),
-    logger: (m) => {
-      if (m.status === 'loading language traineddata') {
-        onProgress({
-          pageId,
-          status: 'loading_lang',
-          progress: 10 + Math.round((m.progress || 0) * 35),
-        });
-      } else if (m.status === 'recognizing text') {
-        onProgress({
-          pageId,
-          status: 'recognizing',
-          progress: 45 + Math.round((m.progress || 0) * 53),
-        });
-      }
-    },
-  });
+  const CORE_SIMD_LSTM =
+    'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0/tesseract-core-simd-lstm.wasm.js';
+  const CORE_LSTM =
+    'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0/tesseract-core-lstm.wasm.js';
 
-  await worker.setParameters({
-    tessedit_pageseg_mode: PSM.AUTO,
-    preserve_interword_spaces: '1',
-    user_defined_dpi: '300',
-  });
+  const tryCreate = async (best: boolean, corePath: string): Promise<Worker> => {
+    const w = await createWorker(lang, OEM.LSTM_ONLY, {
+      corePath,
+      ...(best
+        ? { langPath: 'https://tessdata.projectnaptha.com/4.0.0_best' }
+        : {}),
+      logger: (m) => {
+        if (m.status === 'loading language traineddata') {
+          onProgress({
+            pageId,
+            status: 'loading_lang',
+            progress: 10 + Math.round((m.progress || 0) * 35),
+          });
+        } else if (m.status === 'recognizing text') {
+          onProgress({
+            pageId,
+            status: 'recognizing',
+            progress: 45 + Math.round((m.progress || 0) * 53),
+          });
+        }
+      },
+    });
+    await w.setParameters({
+      tessedit_pageseg_mode: PSM.AUTO,
+      preserve_interword_spaces: '1',
+      user_defined_dpi: '300',
+    });
+    return w;
+  };
+
+  let worker: Worker;
+  try {
+    worker = await tryCreate(useBestTessdata, CORE_SIMD_LSTM);
+  } catch (err) {
+    console.warn('Tesseract simd/best failed, retrying fallback core/model:', err);
+    try {
+      worker = await tryCreate(useBestTessdata, CORE_LSTM);
+    } catch (err2) {
+      if (useBestTessdata) {
+        console.warn('tessdata_best failed, falling back to standard model:', err2);
+        worker = await tryCreate(false, CORE_LSTM);
+      } else {
+        throw err2;
+      }
+    }
+  }
 
   cachedWorker = worker;
   cachedWorkerKey = key;
@@ -162,6 +187,15 @@ export async function terminateOcrWorker(): Promise<void> {
   }
 }
 
+function measureImageDims(src: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth || 1, height: img.naturalHeight || 1 });
+    img.onerror = () => resolve({ width: 1, height: 1 });
+    img.src = src;
+  });
+}
+
 async function runTesseractOcr(
   imageDataUrl: string,
   lang: string,
@@ -170,23 +204,28 @@ async function runTesseractOcr(
   onProgress: (p: OcrProgress) => void
 ): Promise<OcrResult> {
   const preparedUrl = await prepareImageForOcr(imageDataUrl, settings.autoEnhanceForOcr);
-  const worker = await getTesseractWorker(lang, settings.useBestTessdata, onProgress, pageId);
-
-  const { data } = await worker.recognize(
-    preparedUrl,
-    {},
-    { text: true, blocks: true }
-  );
+  let data;
+  try {
+    const worker = await getTesseractWorker(lang, settings.useBestTessdata, onProgress, pageId);
+    const res = await worker.recognize(
+      preparedUrl,
+      {},
+      { text: true, blocks: true }
+    );
+    data = res.data;
+  } catch (err) {
+    // Reset poisoned worker so subsequent pages in batch OCR can still succeed
+    await terminateOcrWorker();
+    throw err;
+  }
 
   // Measure scale ratio between prepared image and displayed processed image
-  const prepImg = new Image();
-  const dispImg = new Image();
-  await Promise.all([
-    new Promise((res) => { prepImg.onload = res; prepImg.src = preparedUrl; }),
-    new Promise((res) => { dispImg.onload = res; dispImg.src = imageDataUrl; }),
+  const [prepDims, dispDims] = await Promise.all([
+    measureImageDims(preparedUrl),
+    measureImageDims(imageDataUrl),
   ]);
-  const sx = dispImg.naturalWidth / Math.max(1, prepImg.naturalWidth);
-  const sy = dispImg.naturalHeight / Math.max(1, prepImg.naturalHeight);
+  const sx = dispDims.width / Math.max(1, prepDims.width);
+  const sy = dispDims.height / Math.max(1, prepDims.height);
 
   const words: OcrWord[] = [];
   if (data.blocks) {

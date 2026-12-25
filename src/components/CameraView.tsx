@@ -185,29 +185,56 @@ export const CameraView: React.FC<CameraViewProps> = ({
       busy = true;
       try {
         const aspect = video.videoWidth / Math.max(1, video.videoHeight);
-        dc.width = 220;
-        dc.height = Math.max(120, Math.round(220 / aspect));
+        dc.width = 260;
+        dc.height = Math.max(140, Math.round(260 / aspect));
         dc.getContext('2d')!.drawImage(video, 0, 0, dc.width, dc.height);
-        const found = await detectDocumentCorners(dc.toDataURL('image/jpeg', 0.55));
+        const found = await detectDocumentCorners(dc);
         // Ignore near-full frame fallback when no clear page border is visible
         const isDefault =
-          found[0].x <= 0.045 && found[0].y <= 0.045 &&
-          found[1].x >= 0.955 && found[1].y <= 0.045 &&
-          found[2].x >= 0.955 && found[2].y >= 0.955 &&
-          found[3].x <= 0.045 && found[3].y >= 0.955;
+          found[0].x <= 0.04 && found[0].y <= 0.04 &&
+          found[1].x >= 0.96 && found[1].y <= 0.04 &&
+          found[2].x >= 0.96 && found[2].y >= 0.96 &&
+          found[3].x <= 0.04 && found[3].y >= 0.96;
         if (isDefault) {
           latestCornersRef.current = null;
           setLiveCorners(null);
         } else {
-          latestCornersRef.current = found;
-          setLiveCorners(found);
+          // Map raw video coords -> visible viewport coords inside object-fit: cover
+          const rect = video.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const vidAspect = video.videoWidth / video.videoHeight;
+            const boxAspect = rect.width / rect.height;
+            let scaleX = 1;
+            let scaleY = 1;
+            let offX = 0;
+            let offY = 0;
+            if (vidAspect > boxAspect) {
+              // Video wider than viewport -> sides cropped
+              scaleX = vidAspect / boxAspect;
+              offX = (1 - scaleX) / 2;
+            } else {
+              // Video taller than viewport -> top/bottom cropped
+              scaleY = boxAspect / vidAspect;
+              offY = (1 - scaleY) / 2;
+            }
+            latestCornersRef.current = found;
+            setLiveCorners(
+              found.map((p) => ({
+                x: p.x * scaleX + offX,
+                y: p.y * scaleY + offY,
+              })) as QuadCorners
+            );
+          } else {
+            latestCornersRef.current = found;
+            setLiveCorners(found);
+          }
         }
       } catch {
         // ignore transient frame error
       } finally {
         busy = false;
       }
-    }, 480);
+    }, 360);
 
     return () => window.clearInterval(timer);
   }, [error]);

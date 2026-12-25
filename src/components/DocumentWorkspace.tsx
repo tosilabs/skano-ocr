@@ -50,6 +50,7 @@ interface DocumentWorkspaceProps {
   activePageId: string | null;
   settings: AppSettings;
   ocrProgress: OcrProgress | null;
+  ocrErrorIds?: string[];
   isBatchRunning: boolean;
   initialViewMode?: 'grid' | 'editor';
   onBack: () => void;
@@ -75,6 +76,7 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
   activePageId,
   settings,
   ocrProgress,
+  ocrErrorIds = [],
   isBatchRunning,
   initialViewMode = 'grid',
   onBack,
@@ -409,6 +411,36 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
       {viewMode === 'grid' ? (
         /* ---------- vFlat Small Scanned Pages Thumbnail Grid ---------- */
         <div className="pages-grid-container">
+          {/* Quick OCR Language & Engine bar right inside Grid view */}
+          <div className="grid-ocr-bar">
+            <select
+              className="select-input"
+              value={ocrLang}
+              onChange={(e) => setOcrLang(e.target.value)}
+              aria-label={t.ocrLang}
+              id="grid-ocr-lang-select"
+            >
+              {OCR_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {settings.uiLanguage === 'sq' ? l.labelSq : l.labelEn}
+                </option>
+              ))}
+            </select>
+            <select
+              className="select-input"
+              value={ocrEngine}
+              onChange={(e) => setOcrEngine(e.target.value as OcrEngineType)}
+              aria-label={t.ocrEngine}
+              id="grid-ocr-engine-select"
+            >
+              <option value="tesseract">{t.engineTesseract}</option>
+              <option value="google-vision">{t.engineGoogleVision}</option>
+              <option value="unlimited-ocr">{t.engineUnlimited}</option>
+              <option value="gemini">{t.engineGemini}</option>
+              <option value="openai">{t.engineOpenai}</option>
+            </select>
+          </div>
+
           {selectMode && (
             <div className="grid-select-header">
               <strong>{t.selectedCount(selectedIds.length)}</strong>
@@ -435,10 +467,12 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
             {pages.map((p, idx) => {
               const isSelected = selectedIds.includes(p.id);
               const hasOcr = p.ocrText.trim().length > 0;
+              const isProcessingTile = ocrProgress?.pageId === p.id;
+              const isErrorTile = ocrErrorIds.includes(p.id);
               return (
                 <article
                   key={p.id}
-                  className={`vflat-page-tile ${isSelected ? 'selected' : ''}`}
+                  className={`vflat-page-tile ${isSelected ? 'selected' : ''} ${isErrorTile ? 'ocr-error' : ''}`}
                   onClick={() => {
                     if (selectMode) {
                       toggleSelectId(p.id);
@@ -462,7 +496,16 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
                   <div className="vflat-tile-img-wrap">
                     <img src={p.thumbnailDataUrl} alt={`Page ${idx + 1}`} loading="lazy" />
                     <span className="vflat-tile-num">{idx + 1}</span>
-                    {hasOcr && (
+                    {isProcessingTile && (
+                      <div className="vflat-tile-spinner-overlay">
+                        <Loader2 size={22} className="spin" color="#ffffff" />
+                        <span>{ocrProgress?.progress ?? 0}%</span>
+                      </div>
+                    )}
+                    {!isProcessingTile && isErrorTile && (
+                      <span className="vflat-tile-ocr-badge error">Gabim</span>
+                    )}
+                    {!isProcessingTile && !isErrorTile && hasOcr && (
                       <span className="vflat-tile-ocr-badge">
                         OCR {p.ocrConfidence != null ? `${p.ocrConfidence}%` : '✓'}
                       </span>
@@ -501,15 +544,17 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
             )}
           </div>
 
-          {selectMode && selectedIds.length > 0 && (
+          {selectMode && selectedIds.length > 0 ? (
             <div className="selection-action-bar">
               <button
                 type="button"
                 className="btn btn-studio btn-sm"
                 disabled={anyOcrRunning}
                 onClick={() => {
-                  onRunOcrAll(ocrLang, ocrEngine, selectedIds);
+                  const chosen = [...selectedIds];
                   setSelectMode(false);
+                  onToast(`OCR po nis për ${chosen.length} faqe...`);
+                  onRunOcrAll(ocrLang, ocrEngine, chosen);
                 }}
                 id="sel-bar-ocr-btn"
               >
@@ -542,6 +587,52 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
               >
                 <Trash2 size={15} />
                 <span>{t.delete}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="mobile-grid-bottombar">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onAddFromCamera}
+              >
+                <Camera size={16} />
+                <span>+ Skano</span>
+              </button>
+              {isBatchRunning ? (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={onStopBatch}
+                >
+                  <Square size={14} fill="currentColor" />
+                  <span>{t.stopOcr}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={anyOcrRunning || pages.length === 0}
+                  onClick={() => {
+                    onToast(`OCR po nis për ${pages.length} faqe...`);
+                    onRunOcrAll(ocrLang, ocrEngine);
+                  }}
+                >
+                  <Sparkles size={15} />
+                  <span>{t.runOcrAll}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={pages.length === 0}
+                onClick={() => {
+                  setExportSubsetIds(null);
+                  setExportModalOpen(true);
+                }}
+              >
+                <Download size={15} />
+                <span>{t.exportBtn}</span>
               </button>
             </div>
           )}

@@ -175,8 +175,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       ) : (
         <section className={`library-hero ${isDragging ? 'drag-over' : ''}`}>
           <div className="hero-copy">
-            <h1>{t.heroTitle}</h1>
-            <p>{t.heroSubtitle}</p>
+            <h1 className="hero-heading-text">{t.heroTitle}</h1>
+            <p className="hero-desc-text">{t.heroSubtitle}</p>
             <div className="hero-actions">
               <button
                 type="button"

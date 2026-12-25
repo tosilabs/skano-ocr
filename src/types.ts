@@ -145,9 +145,9 @@ export const OCR_LANGUAGES: OcrLanguageOption[] = [
 export const DEFAULT_ENHANCE: EnhanceConfig = {
   filter: 'magic',
   brightness: 0,
-  contrast: 12,
-  shadowRemoval: 55,
-  sharpness: 25,
+  contrast: 15,
+  shadowRemoval: 82,
+  sharpness: 35,
   curveDewarp: 0,
   rotation: 0,
 };
