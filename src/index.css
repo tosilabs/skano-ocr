@@ -49,7 +49,10 @@
 
   /* Layout */
   --nav-h: 62px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   --transition: 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -2293,3 +2296,243 @@ button:disabled {
 .export-tile-icon.amber { background: #fffbeb; color: #b45309; }
 .export-tile-icon.blue { background: #eff6ff; color: #1d4ed8; }
 .export-tile-icon.slate { background: #f1f5f9; color: #334155; }
+
+/* ---------- Safe-Area & Android Phone Layout Polish (S25 Ultra / Edge-to-Edge) ---------- */
+.top-nav {
+  padding-top: var(--safe-top);
+  padding-left: calc(20px + var(--safe-left));
+  padding-right: calc(20px + var(--safe-right));
+  height: calc(var(--nav-h) + var(--safe-top));
+}
+
+.camera-topbar {
+  height: auto;
+  min-height: calc(56px + var(--safe-top));
+  padding: calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
+  flex-wrap: wrap;
+}
+.camera-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.studio-header {
+  height: auto;
+  min-height: calc(56px + var(--safe-top));
+  padding: calc(8px + var(--safe-top)) calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
+}
+
+.modal-backdrop {
+  padding: calc(16px + var(--safe-top)) calc(14px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+
+.editor-footer {
+  height: auto;
+  min-height: calc(38px + var(--safe-bottom));
+  padding: 6px calc(14px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.toast {
+  bottom: calc(22px + var(--safe-bottom));
+  max-width: calc(100vw - 24px);
+  text-align: center;
+}
+
+.selection-action-bar {
+  max-width: calc(100vw - 20px);
+  overflow-x: auto;
+}
+
+@media (max-width: 560px) {
+  .top-nav {
+    padding-left: calc(10px + var(--safe-left));
+    padding-right: calc(10px + var(--safe-right));
+    gap: 8px;
+  }
+  .brand-title {
+    font-size: 0.96rem;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+  .nav-right {
+    gap: 6px;
+  }
+  #nav-settings-btn span {
+    display: none;
+  }
+  #nav-settings-btn {
+    width: 34px;
+    padding: 0;
+  }
+
+  .library-page {
+    padding: 14px calc(12px + var(--safe-right)) calc(92px + var(--safe-bottom)) calc(12px + var(--safe-left));
+    gap: 18px;
+  }
+  .library-hero {
+    padding: 18px 16px;
+  }
+  .hero-actions {
+    width: 100%;
+  }
+  .hero-actions .btn {
+    flex: 1 1 auto;
+    min-width: 132px;
+  }
+
+  .folder-breadcrumb-bar {
+    padding: 12px;
+  }
+  .folder-grid {
+    grid-template-columns: 1fr;
+  }
+  .doc-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .doc-card-body {
+    padding: 10px;
+  }
+
+  /* Camera topbar wraps neatly into 2 balanced rows on narrow phones */
+  .camera-topbar {
+    gap: 8px;
+  }
+  .camera-mode-switch {
+    order: 2;
+  }
+  .camera-mode-switch button {
+    padding: 0 11px;
+    font-size: 0.74rem;
+    height: 28px;
+  }
+  .camera-topbar-actions {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    padding-top: 2px;
+    gap: 6px;
+  }
+  .camera-bottombar {
+    padding: 12px calc(14px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(14px + var(--safe-left));
+    gap: 10px;
+  }
+  .shutter-ring-wrap {
+    width: 72px;
+    height: 72px;
+  }
+  .shutter-progress-svg {
+    width: 72px;
+    height: 72px;
+  }
+  .shutter-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  /* Workspace stacks neatly without clipping buttons right */
+  .workspace {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(240px, 40dvh) auto;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .workspace-grid > * {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .editor-body {
+    min-height: 260px;
+  }
+  .editor-empty-overlay {
+    padding: 18px 16px;
+    gap: 10px;
+  }
+  .editor-empty-overlay > svg {
+    display: none;
+  }
+  .ocr-textarea {
+    min-height: 260px;
+    padding: 14px;
+  }
+  .workspace-bar {
+    padding: 8px 10px;
+    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .workspace-bar-left {
+    width: 100%;
+  }
+  .doc-title-input {
+    min-width: 0;
+    max-width: none;
+    font-size: 0.94rem;
+  }
+  .workspace-bar-right {
+    width: 100%;
+    gap: 6px;
+  }
+  .pane-toolbar {
+    height: auto;
+    min-height: 40px;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+    overflow-x: hidden;
+    gap: 5px;
+  }
+  .pane-toolbar .btn-sm {
+    padding: 0 8px;
+    font-size: 0.78rem;
+  }
+  .pane-toolbar-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 5px;
+  }
+  .viewer-canvas-wrap {
+    padding: 12px;
+  }
+  .ocr-controls-strip {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    overflow-x: hidden;
+  }
+  .ocr-controls-strip .select-input {
+    flex: 1 1 140px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .ocr-controls-strip .btn {
+    flex: 1 1 auto;
+  }
+  .modal-card {
+    max-height: calc(100dvh - 28px - var(--safe-top) - var(--safe-bottom));
+  }
+  .modal-header {
+    padding: 14px 16px;
+  }
+  .modal-body {
+    padding: 14px 16px;
+  }
+  .modal-footer {
+    padding: 12px 16px;
+  }
+  .studio-footer {
+    flex-wrap: wrap;
+  }
+  .studio-footer .btn {
+    flex: 1 1 auto;
+  }
+}

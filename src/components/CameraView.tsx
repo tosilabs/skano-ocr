@@ -376,7 +376,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 5 }}>
+        <div className="camera-topbar-actions">
           <button
             type="button"
             className={`btn btn-sm ${autoScan ? 'btn-studio-active' : 'btn-studio'}`}
