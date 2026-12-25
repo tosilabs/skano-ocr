@@ -22,6 +22,7 @@ dist-ssr
 *.aab
 *.jks
 *.keystore
+*.traineddata
 android/local.properties
 android/.gradle/
 android/build/
