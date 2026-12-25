@@ -521,6 +521,91 @@ export async function detectDocumentCorners(
     if (s > 0) candidates.push({ quad: lineQuad, score: s });
   }
 
+  // ----- Strategy 3: Border-color distance (finds cream/yellow/colored pages vs desk) -----
+  let brSum = 0, bgSum = 0, bbSum = 0, bCnt = 0;
+  const band = Math.max(2, Math.round(Math.min(w, h) * 0.04));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (y < band || y >= h - band || x < band || x >= w - band) {
+        const idx = (y * w + x) * 4;
+        brSum += data[idx];
+        bgSum += data[idx + 1];
+        bbSum += data[idx + 2];
+        bCnt++;
+      }
+    }
+  }
+  if (bCnt > 0) {
+    const avgR = brSum / bCnt;
+    const avgG = bgSum / bCnt;
+    const avgB = bbSum / bCnt;
+    const distHist = new Uint32Array(256);
+    const distMap = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      const idx = i * 4;
+      const d = Math.hypot(data[idx] - avgR, data[idx + 1] - avgG, data[idx + 2] - avgB);
+      const q = clamp(Math.round(d * 0.65), 0, 255);
+      distMap[i] = q;
+      distHist[q]++;
+    }
+    const dThresh = Math.max(22, computeOtsu(distHist, total));
+    let cMask: Uint8Array = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      if (distMap[i] >= dThresh) cMask[i] = 1;
+    }
+    cMask = morphBinary(cMask, w, h, true, 3);
+    cMask = morphBinary(cMask, w, h, false, 6);
+    cMask = morphBinary(cMask, w, h, true, 3);
+
+    const cVisited = new Uint8Array(total);
+    let cBestPts: Point[] = [];
+    let cBestArea = 0;
+    for (let y = 2; y < h - 2; y++) {
+      for (let x = 2; x < w - 2; x++) {
+        const start = y * w + x;
+        if (!cMask[start] || cVisited[start]) continue;
+        let head = 0;
+        let tail = 0;
+        queue[tail++] = start;
+        cVisited[start] = 1;
+        const boundary: Point[] = [];
+        while (head < tail) {
+          const cur = queue[head++];
+          const cx = cur % w;
+          const cy = (cur - cx) / w;
+          const isEdge =
+            cx <= 1 || cx >= w - 2 || cy <= 1 || cy >= h - 2 ||
+            !cMask[cur - 1] || !cMask[cur + 1] || !cMask[cur - w] || !cMask[cur + w];
+          if (isEdge) boundary.push({ x: cx / w, y: cy / h });
+          const nbs = [cur - 1, cur + 1, cur - w, cur + w];
+          for (let k = 0; k < 4; k++) {
+            const nb = nbs[k];
+            if (nb >= 0 && nb < total && cMask[nb] && !cVisited[nb]) {
+              cVisited[nb] = 1;
+              queue[tail++] = nb;
+            }
+          }
+        }
+        if (tail > cBestArea) {
+          cBestArea = tail;
+          cBestPts = boundary;
+        }
+      }
+    }
+    if (cBestArea >= total * 0.14 && cBestPts.length >= 16) {
+      const hull = convexHull(cBestPts);
+      const quadPts = simplifyHullToQuad(hull);
+      if (quadPts) {
+        const ordered = orderCorners(quadPts).map((p) => ({
+          x: clamp(p.x, 0.005, 0.995),
+          y: clamp(p.y, 0.005, 0.995),
+        })) as QuadCorners;
+        const s = validateAndScoreQuad(ordered, mag, w, h);
+        if (s > 0) candidates.push({ quad: ordered, score: s * 1.15 });
+      }
+    }
+  }
+
   if (candidates.length === 0) return defaultQuad;
   candidates.sort((a, b) => b.score - a.score);
   return candidates[0].quad;
@@ -1149,7 +1234,71 @@ export function applyEnhancement(srcCanvas: HTMLCanvasElement, config: EnhanceCo
 }
 
 /**
- * Full pipeline: load original -> perspective warp -> rotate -> book dewarp -> enhance.
+ * Automatically shaves off thin leftover dark desk/table slivers along the outer 4% border
+ * after perspective warp & illumination enhancement (mimics vFlat clean edge-to-edge paper).
+ */
+function trimOuterBorderSliver(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w < 120 || h < 120) return canvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const maxTrimX = Math.max(2, Math.round(w * 0.04));
+  const maxTrimY = Math.max(2, Math.round(h * 0.04));
+
+  const isDarkRow = (y: number): boolean => {
+    let dark = 0;
+    let total = 0;
+    for (let x = maxTrimX; x < w - maxTrimX; x += 4) {
+      const i = (y * w + x) * 4;
+      const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+      if (lum < 95) dark++;
+      total++;
+    }
+    return total > 0 && dark / total > 0.65;
+  };
+
+  const isDarkCol = (x: number): boolean => {
+    let dark = 0;
+    let total = 0;
+    for (let y = maxTrimY; y < h - maxTrimY; y += 4) {
+      const i = (y * w + x) * 4;
+      const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+      if (lum < 95) dark++;
+      total++;
+    }
+    return total > 0 && dark / total > 0.65;
+  };
+
+  let top = 0;
+  let bottom = 0;
+  let left = 0;
+  let right = 0;
+  while (top < maxTrimY && isDarkRow(top)) top++;
+  while (bottom < maxTrimY && isDarkRow(h - 1 - bottom)) bottom++;
+  while (left < maxTrimX && isDarkCol(left)) left++;
+  while (right < maxTrimX && isDarkCol(w - 1 - right)) right++;
+
+  if (top === 0 && bottom === 0 && left === 0 && right === 0) return canvas;
+  // Shave 2px extra safety buffer to avoid half-pixel gray fringe
+  if (top > 0) top = Math.min(maxTrimY, top + 2);
+  if (bottom > 0) bottom = Math.min(maxTrimY, bottom + 2);
+  if (left > 0) left = Math.min(maxTrimX, left + 2);
+  if (right > 0) right = Math.min(maxTrimX, right + 2);
+
+  const nw = w - left - right;
+  const nh = h - top - bottom;
+  if (nw < 64 || nh < 64) return canvas;
+
+  const trimmed = document.createElement('canvas');
+  trimmed.width = nw;
+  trimmed.height = nh;
+  trimmed.getContext('2d')!.drawImage(canvas, left, top, nw, nh, 0, 0, nw, nh);
+  return trimmed;
+}
+
+/**
+ * Full pipeline: load original -> perspective warp -> rotate -> book dewarp -> enhance -> sliver trim.
  */
 export async function processPageImage(
   originalDataUrl: string,
@@ -1166,6 +1315,9 @@ export async function processPageImage(
     canvas = dewarpBookCurve(canvas, enhance.curveDewarp);
   }
   canvas = applyEnhancement(canvas, enhance);
+  if (enhance.filter !== 'original') {
+    canvas = trimOuterBorderSliver(canvas);
+  }
 
   const processedDataUrl = canvas.toDataURL('image/jpeg', 0.9);
   const thumbnailDataUrl = makeThumbnailFromCanvas(canvas, 340);

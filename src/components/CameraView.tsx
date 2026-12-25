@@ -52,6 +52,8 @@ export const CameraView: React.FC<CameraViewProps> = ({
   const cooldownUntilRef = useRef(0);
   const timerIntervalRef = useRef<number | null>(null);
   const latestCornersRef = useRef<QuadCorners | null>(null);
+  const smoothedCornersRef = useRef<QuadCorners | null>(null);
+  const stableQuadTicksRef = useRef(0);
 
   const [mode, setMode] = useState<ScanMode>('single');
   const [bookOrder, setBookOrder] = useState<BookOrder>(defaultBookOrder);
@@ -67,6 +69,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
   const [flashing, setFlashing] = useState(false);
   const [shots, setShots] = useState<CapturedShot[]>([]);
   const [liveCorners, setLiveCorners] = useState<QuadCorners | null>(null);
+  const [pageLocked, setPageLocked] = useState(false);
 
   const isNative = Capacitor.isNativePlatform();
 
@@ -164,17 +167,20 @@ export const CameraView: React.FC<CameraViewProps> = ({
     ]);
   }, [bookOrder, mode]);
 
-  // Continuous live document edge detection (vFlat real-time auto-crop preview)
+  // Continuous live document edge detection with EMA temporal smoothing & page-lock (vFlat feel)
   useEffect(() => {
     if (error) {
       setLiveCorners(null);
+      setPageLocked(false);
       latestCornersRef.current = null;
+      smoothedCornersRef.current = null;
+      stableQuadTicksRef.current = 0;
       return;
     }
     if (!detectCanvasRef.current) {
       detectCanvasRef.current = document.createElement('canvas');
-      detectCanvasRef.current.width = 240;
-      detectCanvasRef.current.height = 180;
+      detectCanvasRef.current.width = 260;
+      detectCanvasRef.current.height = 195;
     }
     let busy = false;
     const timer = window.setInterval(async () => {
@@ -196,9 +202,39 @@ export const CameraView: React.FC<CameraViewProps> = ({
           found[2].x >= 0.96 && found[2].y >= 0.96 &&
           found[3].x <= 0.04 && found[3].y >= 0.96;
         if (isDefault) {
+          stableQuadTicksRef.current = 0;
+          smoothedCornersRef.current = null;
           latestCornersRef.current = null;
+          setPageLocked(false);
           setLiveCorners(null);
         } else {
+          // EMA smoothing eliminates jittery jumps frame-to-frame
+          const prev = smoothedCornersRef.current;
+          const alpha = 0.42;
+          let avgDelta = 1;
+          let smoothed: QuadCorners;
+          if (prev) {
+            avgDelta =
+              found.reduce(
+                (sum, p, i) => sum + Math.hypot(p.x - prev[i].x, p.y - prev[i].y),
+                0
+              ) / 4;
+            smoothed = found.map((p, i) => ({
+              x: prev[i].x * (1 - alpha) + p.x * alpha,
+              y: prev[i].y * (1 - alpha) + p.y * alpha,
+            })) as QuadCorners;
+          } else {
+            smoothed = found;
+          }
+          smoothedCornersRef.current = smoothed;
+          latestCornersRef.current = smoothed;
+          if (avgDelta < 0.032) {
+            stableQuadTicksRef.current = Math.min(4, stableQuadTicksRef.current + 1);
+          } else {
+            stableQuadTicksRef.current = Math.max(0, stableQuadTicksRef.current - 1);
+          }
+          setPageLocked(stableQuadTicksRef.current >= 2);
+
           // Map raw video coords -> visible viewport coords inside object-fit: cover
           const rect = video.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) {
@@ -209,24 +245,20 @@ export const CameraView: React.FC<CameraViewProps> = ({
             let offX = 0;
             let offY = 0;
             if (vidAspect > boxAspect) {
-              // Video wider than viewport -> sides cropped
               scaleX = vidAspect / boxAspect;
               offX = (1 - scaleX) / 2;
             } else {
-              // Video taller than viewport -> top/bottom cropped
               scaleY = boxAspect / vidAspect;
               offY = (1 - scaleY) / 2;
             }
-            latestCornersRef.current = found;
             setLiveCorners(
-              found.map((p) => ({
+              smoothed.map((p) => ({
                 x: p.x * scaleX + offX,
                 y: p.y * scaleY + offY,
               })) as QuadCorners
             );
           } else {
-            latestCornersRef.current = found;
-            setLiveCorners(found);
+            setLiveCorners(smoothed);
           }
         }
       } catch {
@@ -234,7 +266,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
       } finally {
         busy = false;
       }
-    }, 360);
+    }, 300);
 
     return () => window.clearInterval(timer);
   }, [error]);
@@ -500,18 +532,35 @@ export const CameraView: React.FC<CameraViewProps> = ({
               <svg className="camera-live-quad" viewBox="0 0 100 100" preserveAspectRatio="none">
                 <polygon
                   points={liveCorners.map((c) => `${c.x * 100},${c.y * 100}`).join(' ')}
-                  fill="rgba(20, 184, 166, 0.16)"
-                  stroke="#14b8a6"
-                  strokeWidth="0.7"
+                  fill={pageLocked ? 'rgba(16, 185, 129, 0.22)' : 'rgba(20, 184, 166, 0.14)'}
+                  stroke={pageLocked ? '#10b981' : '#14b8a6'}
+                  strokeWidth={pageLocked ? '1.1' : '0.75'}
                   strokeLinejoin="round"
                 />
+                {liveCorners.map((c, i) => (
+                  <circle
+                    key={i}
+                    cx={c.x * 100}
+                    cy={c.y * 100}
+                    r={pageLocked ? 1.5 : 1.1}
+                    fill={pageLocked ? '#10b981' : '#14b8a6'}
+                    stroke="#ffffff"
+                    strokeWidth="0.35"
+                  />
+                ))}
               </svg>
             )}
-            <div className={`camera-guide ${autoProgress > 40 ? 'steady' : ''}`}>
+            <div className={`camera-guide ${autoProgress > 40 || pageLocked ? 'steady' : ''}`}>
               {showGrid && <div className="camera-guide-grid" />}
               {mode === 'book' && <div className="camera-guide-book" />}
               <span className="camera-guide-label">
-                {autoScan ? t.autoScanOn : mode === 'book' ? t.twoPages : t.tapToScan}
+                {pageLocked
+                  ? '✓ Faqja u kap — gati!'
+                  : autoScan
+                  ? t.autoScanOn
+                  : mode === 'book'
+                  ? t.twoPages
+                  : t.tapToScan}
               </span>
               {mode === 'book' && (
                 <div className="book-page-labels">

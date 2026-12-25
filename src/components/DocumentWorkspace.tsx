@@ -441,27 +441,64 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
             </select>
           </div>
 
-          {selectMode && (
-            <div className="grid-select-header">
-              <strong>{t.selectedCount(selectedIds.length)}</strong>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setSelectedIds(pages.map((p) => p.id))}
-                >
-                  {t.selectAll}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setSelectedIds([])}
-                >
-                  {t.deselectAll}
-                </button>
+          {/* Instant Page Selection Strip — always visible so user can pick pages for OCR or Export immediately */}
+          {pages.length > 0 && (() => {
+            const unOcrIds = pages.filter((p) => !p.ocrText.trim()).map((p) => p.id);
+            const allSelected = selectedIds.length === pages.length && pages.length > 0;
+            return (
+              <div className="grid-select-header" id="grid-quick-select-strip">
+                <span className="grid-select-count">
+                  {selectedIds.length > 0
+                    ? t.selectedCount(selectedIds.length)
+                    : `${pages.length} ${pages.length === 1 ? 'faqe' : 'faqe'} · Zgjidh për OCR/Eksport`}
+                </span>
+                <div className="grid-select-chips">
+                  {unOcrIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="select-chip"
+                      id="quick-select-unocr-btn"
+                      onClick={() => {
+                        setSelectedIds(unOcrIds);
+                        setSelectMode(true);
+                      }}
+                    >
+                      Pa OCR ({unOcrIds.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`select-chip ${allSelected ? 'active' : ''}`}
+                    id="quick-select-all-btn"
+                    onClick={() => {
+                      if (allSelected) {
+                        setSelectedIds([]);
+                        setSelectMode(false);
+                      } else {
+                        setSelectedIds(pages.map((p) => p.id));
+                        setSelectMode(true);
+                      }
+                    }}
+                  >
+                    {allSelected ? t.deselectAll : t.selectAll}
+                  </button>
+                  {selectedIds.length > 0 && !allSelected && (
+                    <button
+                      type="button"
+                      className="select-chip"
+                      id="quick-select-clear-btn"
+                      onClick={() => {
+                        setSelectedIds([]);
+                        setSelectMode(false);
+                      }}
+                    >
+                      {t.deselectAll}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="vflat-pages-grid">
             {pages.map((p, idx) => {
@@ -474,7 +511,7 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
                   key={p.id}
                   className={`vflat-page-tile ${isSelected ? 'selected' : ''} ${isErrorTile ? 'ocr-error' : ''}`}
                   onClick={() => {
-                    if (selectMode) {
+                    if (selectMode || selectedIds.length > 0) {
                       toggleSelectId(p.id);
                     } else {
                       onSelectPage(p.id);
@@ -485,7 +522,7 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      if (selectMode) toggleSelectId(p.id);
+                      if (selectMode || selectedIds.length > 0) toggleSelectId(p.id);
                       else {
                         onSelectPage(p.id);
                         setViewMode('editor');
@@ -510,18 +547,27 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
                         OCR {p.ocrConfidence != null ? `${p.ocrConfidence}%` : '✓'}
                       </span>
                     )}
-                    {selectMode && (
-                      <span className={`vflat-tile-check ${isSelected ? 'checked' : ''}`}>
-                        {isSelected && <Check size={13} strokeWidth={3} />}
-                      </span>
-                    )}
+                    {/* Always-visible corner checkbox for 1-tap page selection */}
+                    <button
+                      type="button"
+                      className={`vflat-tile-check ${isSelected ? 'checked' : ''}`}
+                      aria-label={`Select page ${idx + 1}`}
+                      aria-pressed={isSelected}
+                      id={`page-check-${idx + 1}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSelectId(p.id);
+                      }}
+                    >
+                      {isSelected && <Check size={13} strokeWidth={3} />}
+                    </button>
                   </div>
                 </article>
               );
             })}
 
             {/* Quick Add tiles right inside the grid (exact vFlat pattern) */}
-            {!selectMode && (
+            {selectedIds.length === 0 && (
               <>
                 <button
                   type="button"
@@ -544,7 +590,7 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
             )}
           </div>
 
-          {selectMode && selectedIds.length > 0 ? (
+          {selectedIds.length > 0 ? (
             <div className="selection-action-bar">
               <button
                 type="button"
@@ -552,6 +598,7 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
                 disabled={anyOcrRunning}
                 onClick={() => {
                   const chosen = [...selectedIds];
+                  setSelectedIds([]);
                   setSelectMode(false);
                   onToast(`OCR po nis për ${chosen.length} faqe...`);
                   onRunOcrAll(ocrLang, ocrEngine, chosen);
@@ -571,7 +618,7 @@ export const DocumentWorkspace: React.FC<DocumentWorkspaceProps> = ({
                 id="sel-bar-export-btn"
               >
                 <Download size={15} />
-                <span>{t.exportBtn}</span>
+                <span>{t.exportBtn} ({selectedIds.length})</span>
               </button>
               <button
                 type="button"

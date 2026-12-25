@@ -105,7 +105,7 @@ export function App() {
 
   const openDocument = useCallback(async (docId: string, focusPageId?: string, modeOverride?: 'grid' | 'editor') => {
     const loadedPages = await listPages(docId);
-    setWsInitialMode(modeOverride ?? (loadedPages.length > 1 ? 'grid' : 'editor'));
+    setWsInitialMode(modeOverride ?? 'grid');
     setActiveDocId(docId);
     setPages(loadedPages);
     setActivePageId(focusPageId || loadedPages[0]?.id || null);
@@ -238,9 +238,8 @@ export function App() {
 
       await savePages(created);
       await refreshLibrary();
-      // Open in small vFlat thumbnail grid when 2+ pages exist, else editor
-      const totalPages = startOrder + created.length;
-      await openDocument(docId, created[0]?.id, totalPages > 1 ? 'grid' : 'editor');
+      // Always open in selectable vFlat thumbnail grid so user can pick pages for OCR or Export immediately
+      await openDocument(docId, created[0]?.id, 'grid');
     },
     [activeFolderId, buildPageFromRaw, openDocument, refreshLibrary, settings.bookScanOrder, settings.ocrLanguage, t.newDocDefaultTitle]
   );
